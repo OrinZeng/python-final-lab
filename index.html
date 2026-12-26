@@ -1,4 +1,38 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#5752e7"><title>PyPractice · Python 期末练习室</title><meta name="description" content="按专题刷题，完成四套在线模拟卷或随机测验，交卷后复习答案和解析。"><link rel="icon" href="./duck.png"><link rel="stylesheet" href="app.css"><script src="data.js" defer></script><script src="papers.js" defer></script><script src="app.js" defer></script></head>
-<body><header><div class="wrap" id="header"></div></header><main class="wrap"><section class="banner"><div id="hero"></div></section><div id="screen"></div></main><dialog></dialog><div role="status" id="toast"></div></body></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5fc">
+  <meta name="description" content="按专题刷题，完成四套在线模拟卷或随机测验，交卷后复习答案和解析。">
+  <title>PyPractice · Python 期末练习室</title>
+  <link rel="icon" href="./duck.png">
+  <link rel="stylesheet" href="./app.css?v=3">
+  <script src="./data.js" defer></script>
+  <script src="./papers.js" defer></script>
+  <script src="./app.js?v=3" defer></script>
+</head>
+<body>
+  <a class="skip" href="#screen">跳到练习内容</a>
+  <header class="site-header">
+    <div class="wrap" id="header"></div>
+  </header>
+  <main class="wrap">
+    <section class="banner" aria-labelledby="page-title">
+      <div id="hero">
+        <h1 id="page-title">Python 期末复习</h1>
+        <div class="facts" id="facts"></div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="hero-orbit"></div>
+        <div class="art-terminal"><i></i><i></i><i></i><i></i></div>
+        <img src="./duck.png" alt="" width="156" height="140" fetchpriority="high">
+        <i class="art-spark"></i>
+      </div>
+    </section>
+    <div id="screen" tabindex="-1"></div>
+  </main>
+  <dialog aria-labelledby="dialog-title"></dialog>
+  <div role="status" id="toast" aria-atomic="true"></div>
+</body>
+</html>

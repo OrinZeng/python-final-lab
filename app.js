@@ -18,10 +18,11 @@ list:'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',
 down:'M6 9l6 6 6-6',copy:'M9 9h12v12H9zM15 6V3H3v12h3',
 bulb:'M9 18v-2C9 13 5 13 5 9a7 7 0 0 1 14 0c0 4-4 4-4 7v2zM10 21h4',
 swap:'M3 10a9 9 0 0 1 15-5l2 2M20 3v4h-4M21 14a9 9 0 0 1-15 5l-2-2M4 21v-4h4',
+tick:'M5 12l4 4L19 6', info:'M12 8h.01M12 11v5M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
 close:'M6 6l12 12M18 6 6 18',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'
 }
 const ic=(n,s=19)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(n==='terminal'?2.8:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>'
-const btn=(a,t,c='',v='',label='')=>'<button type="button" data-go="'+a+'" data-val="'+v+'" class="'+c+'" '+(label?'title="'+label+'" aria-label="'+label+'"':'')+'>'+t+'</button>'
+const btn=(a,t,c='',v='',label='',attrs='')=>'<button type="button" data-go="'+a+'" data-val="'+v+'" class="'+c+'" '+(label?'title="'+esc(label)+'" aria-label="'+esc(label)+'" ':'')+attrs+'>'+t+'</button>'
 const names=['刷题练习','模拟测验','错题本','收藏夹'],kinds=['单选题','写输出','填空题','改错题','编程题']
 const sources=['笔记题库',...publishedPapers.map(paper=>paper.name+' 改编'),'原创加练']
 const fixedPapers=publishedPapers.map((paper,index)=>{
@@ -34,8 +35,15 @@ const session=(ids,mode='普通练习')=>({ids,mode,i:0,draft:{},done:{},hints:{
 const storage='pypractice-final-01'
 let st={tab:0,round:session(all.slice(0,10)),topic:-1,kind:-1,source:-1,paper:-1,minutes:60,examScores:{},stars:[],history:{},exam:null,review:null,dark:false}
 try{Object.assign(st,JSON.parse(localStorage.getItem(storage)||'{}'))}catch{}
-let toastTimer,callback
-function toast(t){let el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',2100)}
+let toastTimer,callback,previousView,previousSession,headerKey
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
+function toast(message){
+  const status=$('#toast')
+  status.innerHTML=ic('info',18)+'<span>'+esc(message)+'</span>'
+  status.classList.add('visible')
+  clearTimeout(toastTimer)
+  toastTimer=setTimeout(()=>status.classList.remove('visible'),2600)
+}
 function save(){try{localStorage.setItem(storage,JSON.stringify(st))}catch{toast('浏览器未允许保存，本次进度仅在当前页面有效')}}
 const mistakes=()=>all.filter(i=>st.history[i]?.wrong)
 const current=()=>st.tab===0?st.round:st.tab===1?st.exam:st.review
@@ -47,11 +55,15 @@ const earnedPoints=s=>Number(s.ids.reduce((sum,id,i)=>sum+s.done[id]*s.points[i]
 const examName=s=>s.paper>=0?fixedPapers[s.paper].name:'随机组卷'
 const live=s=>s&&s.mode==='模拟测验'&&!s.ended
 const sel=(id,title,opts,idx,ico)=>'<div class="select">'+ic(ico,17)+'<select aria-label="'+title+'" id="'+id+'">'+[title,...opts].map((v,i)=>'<option value="'+(i-1)+'" '+(i-1===idx?'selected':'')+'>'+v+'</option>').join('')+'</select>'+ic('down',16)+'</div>'
-function dialog(title,body,ok,fn){
-const d=$('dialog');callback=fn
-d.innerHTML='<div class="row"><h3>'+title+'</h3>'+btn('close',ic('close'),'','','关闭')+'</div>'+body+(ok?'<div class="actions">'+btn('close','取消','outline')+btn('confirm',ok,'primary')+'</div>':'')
-d.showModal()
+function dialog(title,content,ok,fn){
+  const panel=$('dialog')
+  callback=fn
+  panel.innerHTML='<div class="dialog-head"><h2 id="dialog-title">'+title+'</h2>'+btn('close',ic('close'),'icon-button','','关闭')+'</div>'
+    +content+(ok?'<div class="actions">'+btn('close','取消','outline')+btn('confirm',ok,'primary')+'</div>':'')
+  if(panel.open)panel.querySelector('.dialog-head button').focus()
+  else panel.showModal()
 }
+
 function highlight(line){
 return line.split(/(#[^\n]*|'[^']*'|"[^"]*"|【\d+】|____|\b(?:for|in|return|import|from|if|else|as|not|and|or|try|finally|except|True|False|break|continue|None|while|def|global|nonlocal|lambda|print|int|range|str|len|list|sum|zip|float|set|sorted|input|enumerate|max|min|abs|\d+(?:\.\d+)?)\b)/g).map((v,i)=>{
 if(!(i%2))return esc(v)
@@ -60,12 +72,15 @@ return '<span class="'+c+'">'+esc(v)+'</span>'}).join('')
 }
 const pyIcon='<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path fill="#65b2ec" d="M5 6V3Q5 1 10 1T15 3V8Q15 10 13 10H7Q4 10 4 14H3Q1 14 1 10T3 6H10V5H5Z"/><circle cx="8" cy="3" r="1" fill="#1e2338"/><g transform="rotate(180 10 10)"><path fill="#ffda70" d="M5 6V3Q5 1 10 1T15 3V8Q15 10 13 10H7Q4 10 4 14H3Q1 14 1 10T3 6H10V5H5Z"/><circle cx="8" cy="3" r="1" fill="#1e2338"/></g></svg>'
 function codeblock(code,key='q'){
-return !code?'':'<div class="code"><div class="lang"><span>'+pyIcon+'Python</span>'+btn('copy',ic('copy',17),'copy',key,'复制代码')+'</div><pre>'+code.split('\n').map((l,i)=>'<span class="ln" aria-hidden="true">'+(i+1)+'</span>'+highlight(l)).join('\n')+'</pre></div>'
+  if(!code)return ''
+  const lines=code.split('\n').map((line,i)=>'<span class="code-line"><span class="ln" aria-hidden="true">'+(i+1)+'</span>'+highlight(line)+'</span>').join('\n')
+  return '<div class="code"><div class="lang"><span>'+pyIcon+'Python</span>'+btn('copy',ic('copy',16)+'复制','copy',key,'复制代码')+'</div><pre tabindex="0" aria-label="Python 代码"><code>'+lines+'</code></pre></div>'
 }
+
 function solved(q){return Array.isArray(q.a)?q.code.replace(/【(\d+)】/g,(_,i)=>q.a[i-1]):q.kind==='填空题'?q.code.replace('____',q.a.split('；')[0]):q.code}
 function answer(q,d,done){
 if(Array.isArray(q.a))return q.opts.map((o,i)=>'<div class="answers"><label for="a'+i+'">第 '+(i+1)+' 空</label><div class="select"><select id="a'+i+'" class="answer field '+(done?d?.[i]===q.a[i]?'right':'wrong':'')+'" data-part="'+i+'" '+(done?'disabled':'')+'><option value="">选择代码</option>'+o.map(v=>'<option '+(d?.[i]===v?'selected':'')+' value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select>'+ic('down',16)+'</div></div>').join('')
-if(q.opts)return '<div class="options '+(q.opts.some(o=>o.length>20||o.includes('\n'))?'long':'')+'">'+q.opts.map((o,i)=>'<button type="button" data-go="opt" data-val="'+i+'" aria-pressed="'+(d===o)+'" class="opt '+(d===o?'sel ':'')+(done?(q.a===o?'right':d===o?'wrong':''):'')+'" '+(done?'disabled':'')+'><span class="key">'+'ABCD'[i]+'</span><span>'+esc(o)+'</span></button>').join('')+'</div>'
+if(q.opts)return '<div class="options '+(q.opts.some(o=>o.length>20||o.includes('\n'))?'long':'')+'">'+q.opts.map((o,i)=>'<button type="button" data-go="opt" data-val="'+i+'" aria-pressed="'+(d===o)+'" class="opt '+(d===o?'sel ':'')+(done?(q.a===o?'right':d===o?'wrong':''):'')+'" '+(done?'disabled':'')+'><span class="key">'+'ABCD'[i]+'</span><span class="opt-text">'+esc(o)+'</span><span class="option-mark">'+ic('tick',16)+'</span></button>').join('')+'</div>'
 return q.kind==='写输出'?'<textarea aria-label="填写输出" class="field" rows="'+Math.min(6,Math.max(3,q.a.split('\n').length+1))+'" id="entry" spellcheck="false" placeholder="按实际输出填写，多行请按回车换行" '+(done?'readonly':'')+'>'+esc(d)+'</textarea>':'<input class="field" autocomplete="off" spellcheck="false" aria-label="填写答案" id="entry" placeholder="在这里填入答案" value="'+esc(d)+'" '+(done?'readonly':'')+'>'
 }
 function norm(v){return (v||'').replace(/[“”‘’"]/g,"'").trim().replace(/\r/g,'').replace(/[ \t]+$/gm,'').replace(/ *([,:]) */g,'$1').replace(/([\[({]) +/g,'$1').replace(/ +([\])}])/g,'$1')}
@@ -82,70 +97,209 @@ let old=st.history[id]||{tries:0,errors:0}
 st.history[id]={tries:old.tries+1,errors:old.errors+(fraction<1?1:0),wrong:fraction<1}
 }
 function report(q,f,d){
-let a=Array.isArray(q.a)?q.a.map((v,i)=>'【'+(i+1)+'】'+esc(v)).join('\n'):esc(q.a.split('；').join(' 或 '))
-return '<section class="report '+(f===1?'right':'wrong')+'" role="status"><div class="resulthead"><b>'+(f===1?'回答正确':!ready(q,d)&&!f?'未完成作答':f>0?'部分正确':'回答错误')+'</b><span class="secondary">'+esc(q.tag)+'</span></div>'+(f!==1||!q.opts?'<div class="labels">参考答案</div><pre>'+a+'</pre>':'')+'<p>'+esc(q.why)+'</p>'+(q.kind==='填空题'||Array.isArray(q.a)?'<details><summary>查看完整代码</summary>'+codeblock(solved(q),'solved')+'</details>':'')+'</section>'
+  const correct=f===1
+  const feedback=correct?'回答正确':f>0?'部分正确':ready(q,d)?'回答错误':'未完成作答'
+  const tone=correct?'right':f>0?'partial':'wrong'
+  const answerText=Array.isArray(q.a)?q.a.map((value,i)=>'【'+(i+1)+'】'+esc(value)).join('\n'):esc(q.a.split('；').join(' 或 '))
+  return '<section class="report '+tone+'" role="status" tabindex="-1"><div class="resulthead"><b>'+ic(correct?'check':'info',20)+feedback+'</b></div>'
+    +(!correct||!q.opts?'<div class="labels">参考答案</div><pre>'+answerText+'</pre>':'')
+    +'<p>'+esc(q.why)+'</p>'+(q.kind==='填空题'||Array.isArray(q.a)?'<details><summary>查看完整代码</summary>'+codeblock(solved(q),'solved')+'</details>':'')+'</section>'
 }
+
+function starButton(star){
+  return btn('star',ic('star',18)+'<span>'+(star?'已收藏':'收藏')+'</span>','star '+(star?'saved':''),'',star?'取消收藏':'收藏题目','aria-pressed="'+star+'"')
+}
+
+function hintContent(q,visible){
+  return '<div id="question-hint" class="hint" '+(visible?'':'hidden')+'>'+ic('bulb',18)+'<p>'+esc(q.hint)+'</p></div>'
+}
+
 function question(s){
-const id=s.ids[s.i],q=bank[id],d=s.draft[id],done=id in s.done,isExam=live(s),star=st.stars.includes(id)
-let actions=isExam||s.ended?btn('prev','上一题','outline')+(s.i<s.ids.length-1?btn('next','下一题','primary'):isExam?btn('finish','交卷','primary'):btn('summary','返回成绩','primary')):
-(done?btn('prev','上一题','outline')+btn('next',count(s)===s.ids.length?'查看结果':'下一题','primary'):btn('hint',ic('bulb',19)+(s.hints[id]?'收起提示':'查看提示'),'hintbtn secondary')+btn('submit','提交答案','primary'))
-return '<article class="card question"><div class="heading"><div class="labels"><span class="chip">'+q.kind+'</span>'+(isExam||s.ended?'第 '+(s.i+1)+' 题 · '+s.points[s.i]+' 分':topics[q.t])+'</div>'+btn('star',ic('star',19)+(star?'已收藏':'收藏'),'secondary star '+(star?'saved':''),'',star?'取消收藏':'收藏题目')+'</div><div class="question-source">'+esc(questionSource(q))+' · '+esc(q.tag)+'</div><h2>'+esc(q.ask)+'</h2>'+codeblock(q.code)+answer(q,d,done)+(s.hints[id]&&!done?'<div class="hint">'+esc(q.hint)+'</div>':'')+(done?report(q,s.done[id],d):'')+'<div class="actions">'+actions+'</div></article>'
+  const id=s.ids[s.i],q=bank[id],d=s.draft[id]
+  const done=id in s.done,isExam=live(s),star=st.stars.includes(id),showHint=!!s.hints[id]
+  const previous=btn('prev','上一题','outline','','',s.i?'':'disabled')
+  let actions
+  if(isExam||s.ended){
+    actions=previous+(s.i<s.ids.length-1?btn('next','下一题','primary'):isExam?btn('finish','交卷','primary'):btn('summary','返回成绩','primary'))
+  }else if(done){
+    actions=previous+btn('next',count(s)===s.ids.length?'查看结果':'下一题','primary')
+  }else{
+    actions=btn('hint',ic('bulb',18)+'<span>'+(showHint?'收起提示':'查看提示')+'</span>','hintbtn','','','aria-expanded="'+showHint+'" aria-controls="question-hint"')
+      +btn('submit','提交答案','primary')
+  }
+  const position='第 '+(s.i+1)+' / '+s.ids.length+' 题'
+  const meta='<span>'+position+'</span>'+(isExam||s.ended?'<span>'+s.points[s.i]+' 分</span>':'<span>'+esc(topics[q.t])+'</span>')
+    +(isExam&&s.end?'<span class="timer mobile-timer">'+clock()+'</span>':'')
+  return '<article class="card question question-card"><div class="heading"><div class="labels"><span class="chip">'+q.kind+'</span><span class="position">'+meta+'</span></div><div class="question-tools">'
+    +btn('map',ic('grid',18),'mobile-map icon-button','','打开答题卡','aria-haspopup="dialog"')+starButton(star)+'</div></div>'
+    +'<div class="question-source">'+esc(questionSource(q))+' <span aria-hidden="true">/</span> '+esc(q.tag)+'</div>'
+    +'<h2 tabindex="-1">'+esc(q.ask)+'</h2>'+codeblock(q.code)+answer(q,d,done)
+    +(!done&&!isExam&&!s.ended?hintContent(q,showHint):'')+(done?report(q,s.done[id],d):'')
+    +'<div class="actions">'+actions+'</div></article>'
 }
+
 function settings(){
-return '<div class="card side"><div class="cardtitle"><h3>'+ic('tune',20)+'练习设置</h3>'+btn('shuffle',ic('swap',16)+'换一组','link')+'</div><div class="filters">'+sel('topic','全部专题',topics,st.topic,'stack')+sel('kind','全部题型',kinds,st.kind,'list')+sel('source','全部来源',sources,st.source,'file')+'</div>'+btn('test',ic('book',17)+'笔记自测 · 12 题','wide quick')+'</div>'
+  return '<section class="card side settings"><div class="cardtitle"><h3>'+ic('tune',19)+'练习设置</h3>'+btn('shuffle',ic('swap',16)+'换一组','link')+'</div>'
+    +'<div class="filters">'+sel('topic','全部专题',topics,st.topic,'stack')+sel('kind','全部题型',kinds,st.kind,'list')+sel('source','全部来源',sources,st.source,'file')+'</div>'
+    +btn('test',ic('book',17)+'笔记自测 · 12 题','wide quick')+'</section>'
 }
+
+function answerProgress(s){
+  const total=s.ids.length
+  const correct=Object.values(s.done).filter(score=>score===1).length
+  const answered=live(s)?s.ids.filter(id=>ready(bank[id],s.draft[id])).length:count(s)
+  return {total,correct,answered}
+}
+
+function tileState(s,id){
+  if(id in s.done)return s.done[id]===1?'right':'wrong'
+  return live(s)&&ready(bank[id],s.draft[id])?'chosen':''
+}
+
+function tileLabel(index,state){
+  const labels={right:'答对',wrong:'待复习',chosen:'已填'}
+  return '第 '+(index+1)+' 题，'+(labels[state]||'未完成')
+}
+
+function answerTiles(s){
+  return s.ids.map((id,i)=>{
+    const state=tileState(s,id)
+    const active=s.i===i&&!s.summary
+    return btn('jump',i+1,'tile '+state+(active?' current':''),i,tileLabel(i,state),active?'aria-current="step"':'')
+  }).join('')
+}
+
+function progressMarkup(s){
+  const {total,answered,correct}=answerProgress(s)
+  const label=live(s)?'已作答':'已批改'
+  return '<div class="progress-label"><span>'+label+'</span><span class="stat"><b>'+answered+'</b> / '+total+'</span></div>'
+    +'<div class="meter" role="progressbar" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="'+total+'" aria-valuenow="'+answered+'"><div style="width:'+100*answered/total+'%"></div></div>'
+    +'<div class="tiles">'+answerTiles(s)+'</div>'
+    +'<div class="legend">'+(live(s)?'<span><i class="dot blue"></i>已答 <b data-answered>'+answered+'</b></span>':'<span><i class="dot green"></i>答对 <b>'+correct+'</b></span><span><i class="dot red"></i>待复习 <b>'+(answered-correct)+'</b></span>')
+    +'<span><i class="dot"></i>未答 <b data-unanswered>'+(total-answered)+'</b></span></div>'
+}
+
+function examTimer(){
+  return '<div class="timer-row"><span>'+ic('clock',17)+'<b class="timer">'+clock()+'</b></span>'+btn('finish','交卷','outline')+'</div>'
+}
+
 function sidebar(s){
-let exam=live(s),n=s.ids.length,ok=Object.values(s.done).filter(x=>x===1).length,answered=exam?s.ids.filter(i=>ready(bank[i],s.draft[i])).length:count(s)
-let tiles=s.ids.map((id,i)=>{
-let active=s.i===i,ans=id in s.done,cls=ans?(s.done[id]===1?'right':'wrong'):exam&&ready(bank[id],s.draft[id])?'chosen':''
-return btn('jump',i+1,'tile '+cls+(active?(cls?' current':' now'):''),i,'第 '+(i+1)+' 题，'+(ans?s.done[id]===1?'答对':'答错':cls?'已填':'未完成'))}).join('')
-return '<div class="card side"><div class="cardtitle"><h3>'+ic('grid',19)+(exam||s.ended?examName(s):s.mode==='普通练习'?'答题卡':s.mode)+'</h3><span class="stat"><b>'+answered+'</b> / '+n+'</span></div><div class="meter"><div style="width:'+100*answered/n+'%"></div></div><div class="tiles">'+tiles+'</div><div class="legend">'+(exam?'<span><i class="dot blue"></i>已答 '+answered+'</span>':'<span><i class="dot green"></i>答对 '+ok+'</span><span><i class="dot red"></i>答错 '+(answered-ok)+'</span>')+'<span><i class="dot"></i>未答 '+(n-answered)+'</span></div>'+(exam?'<div class="row wide"><b class="timer">'+clock()+'</b>'+btn('finish','交卷','outline')+'</div>':s.ended||answered===n?btn('summary',s.ended?'返回成绩':'查看结果','quick wide'):'')+'</div>'
+  const exam=live(s)
+  const title=exam||s.ended?examName(s):s.mode==='普通练习'?'答题卡':s.mode
+  const footer=exam?examTimer()
+    :!s.summary&&(s.ended||count(s)===s.ids.length)?btn('summary',s.ended?'返回成绩':'查看结果','quick wide'):''
+  return '<section class="card side answer-card"><div class="cardtitle"><h3>'+ic('grid',19)+title+'</h3></div>'+progressMarkup(s)+footer+'</section>'
 }
+
+function updateExamProgress(s,index){
+  const side=$('#side')
+  if(!side)return
+  const {total,answered}=answerProgress(s)
+  const meter=side.querySelector('.meter')
+  meter.setAttribute('aria-valuenow',answered)
+  meter.firstElementChild.style.width=100*answered/total+'%'
+  side.querySelector('.stat b').textContent=answered
+  side.querySelector('[data-answered]').textContent=answered
+  side.querySelector('[data-unanswered]').textContent=total-answered
+  const tile=side.querySelector('.tile[data-val="'+index+'"]')
+  const state=tileState(s,s.ids[index])
+  const label=tileLabel(index,state)
+  tile.classList.toggle('chosen',state==='chosen')
+  tile.setAttribute('aria-label',label)
+  tile.title=label
+}
+
 function layout(s){
-if(!s.ids.length)return empty('当前组合暂无题目','调整练习设置，或者选回全部题目。','reset','练习全部题目',false)+'<aside>'+settings()+'</aside>'
-return (s.summary?results(s):question(s))+'<aside id="side">'+sidebar(s)+(st.tab===0?settings():st.tab===1?(s.ended?'':'<div class="card side"><h3>'+ic('clock')+'测验说明</h3><p class="note">答案自动保存，可通过答题卡修改。计时结束自动交卷，离开本页仍会计时。</p></div>'):btn('back','返回'+names[st.tab],'outline'))+'</aside>'
+  if(!s.ids.length)return empty('当前组合暂无题目','调整练习设置，或者选回全部题目。','reset','练习全部题目',false)+'<aside>'+settings()+'</aside>'
+  const extra=st.tab===0?settings():st.tab===1?(s.ended?'':'<section class="card side exam-note"><h3>'+ic('info',19)+'测验说明</h3><p class="note">答案会自动保存。可通过答题卡返回修改，计时结束自动交卷。</p></section>'):btn('back','返回'+names[st.tab],'outline')
+  return (s.summary?results(s):question(s))+'<aside id="side" aria-label="答题与练习设置">'+sidebar(s)+extra+'</aside>'
 }
-function empty(t,p,a,label,full=true){
-return '<div class="card empty '+(full?'full':'')+'">'+ic(st.tab===3?'star':st.tab===2?'error':'book',38)+'<h2>'+t+'</h2><p>'+p+'</p>'+btn(a,label,'primary')+'</div>'
+
+function empty(title,description,action,label,full=true){
+  const icon=st.tab===3?'star':st.tab===2?'error':'book'
+  return '<section class="card empty '+(full?'full':'')+'"><span class="empty-icon">'+ic(icon,30)+'</span><h2 tabindex="-1">'+title+'</h2><p>'+description+'</p>'+btn(action,label,'primary')+'</section>'
 }
+
 function results(s){
-let wrong=s.ids.filter(id=>s.done[id]<1),score=s.ended?earnedPoints(s):s.ids.length-wrong.length
-return '<section class="card question"><h3>'+ic('check')+(s.ended?examName(s)+'成绩':'本轮结果')+'</h3><div class="score"><b>'+Number(score.toFixed(1))+' / '+(s.ended?totalPoints(s):s.ids.length)+'</b><span class="muted">'+(s.ended?'得分':'答对题数')+'</span></div><p class="note">点击题号查看作答与解析。'+(wrong.length?'未完全答对的题目已收进错题本。':'本轮全部答对。')+'</p><div class="flex">'+(wrong.length?btn('retry','重练错题','primary'):'')+btn('again',s.ended?'返回选卷':st.tab===0?'继续练习':'返回列表','outline')+'</div>'+s.ids.map((id,i)=>'<div class="listitem">'+btn('jump',(i+1)+'. '+bank[id].tag,'grow',i)+'<span style="color:var(--'+(s.done[id]===1?'ok':'red')+')">'+(s.ended?Number((s.points[i]*s.done[id]).toFixed(1))+' / '+s.points[i]+' 分':s.done[id]===1?'正确':'待复习')+'</span></div>').join('')+'</section>'
+  const wrong=s.ids.filter(id=>s.done[id]<1)
+  const total=s.ended?totalPoints(s):s.ids.length
+  const score=s.ended?earnedPoints(s):total-wrong.length
+  const title=s.ended?examName(s)+'成绩':'本轮结果'
+  const label=s.ended?'得分':'答对题数'
+  return '<section class="card question results"><div class="score-panel"><div class="score-copy"><h2 tabindex="-1">'+title+'</h2><p class="note">'
+    +(wrong.length?'有 '+wrong.length+' 题待复习，已收进错题本。':'本轮全部答对。')+'</p><div class="flex">'
+    +(wrong.length?btn('retry','重练错题','primary'):'')+btn('again',s.ended?'返回选卷':st.tab===0?'继续练习':'返回列表','outline')
+    +'</div></div><div class="score-ring" style="--score-goal:'+100*score/total+'%"><div><span>'+label+'</span><strong>'+score+'</strong><small>/ '+total+'</small></div></div></div>'
+    +'<h3 class="review-title">逐题解析</h3>'+s.ids.map((id,i)=>{
+      const correct=s.done[id]===1
+      const scoreLabel=s.ended?Number((s.points[i]*s.done[id]).toFixed(1))+' / '+s.points[i]+' 分':correct?'正确':'待复习'
+      return '<div class="listitem">'+btn('jump','<span class="review-index">'+(i+1)+'</span>'+esc(bank[id].tag),'grow',i)+'<span class="result-score '+(correct?'good':'review')+'">'+scoreLabel+'</span></div>'
+    }).join('')+'</section>'
 }
+
 function shelf(){
 let err=st.tab===2,ids=err?mistakes():st.stars
 if(!ids.length)return empty(err?'目前没有待复习的错题':'还没有收藏题目',err?'答错的题目会自动收进这里，重新答对后移出。':'点击题目右上角的星标，把想再看的题目放在这里。','practice','去练习')
-return '<section class="card full"><div class="row"><h2>'+names[st.tab]+' · '+ids.length+' 题</h2>'+btn('train','全部练习','primary',0)+'</div><p class="note">'+(err?'重新答对后自动移出错题本。':'选择题目开始练习，点击星标取消收藏。')+'</p>'+ids.map((id,i)=>'<div class="listitem"><span class="chip">'+bank[id].kind+'</span>'+btn('train',bank[id].tag+' · '+topics[bank[id].t],'grow',i)+'<span class="secondary">'+esc(questionSource(bank[id]))+'</span>'+(err?'<span class="secondary">答错 '+st.history[id].errors+' 次</span>':btn('unstar',ic('star'),'saved',id,'取消收藏'))+'</div>').join('')+'</section>'
+return '<section class="card full shelf"><div class="row"><h2 tabindex="-1">'+names[st.tab]+' · '+ids.length+' 题</h2>'+btn('train','全部练习','primary',0)+'</div><p class="note">'+(err?'重新答对后自动移出错题本。':'选择题目开始练习，点击星标取消收藏。')+'</p>'+ids.map((id,i)=>'<div class="listitem"><span class="chip">'+bank[id].kind+'</span>'+btn('train',bank[id].tag+' · '+topics[bank[id].t],'grow',i)+'<span class="secondary">'+esc(questionSource(bank[id]))+'</span>'+(err?'<span class="secondary">答错 '+st.history[id].errors+' 次</span>':btn('unstar',ic('star'),'saved',id,'取消收藏'))+'</div>').join('')+'</section>'
 }
 function examHome(){
   const options=[{name:'随机组卷',focus:'每次从题库重新抽取 9 题'},...fixedPapers]
   const choices=options.map((paper,index)=>{
     const id=index-1
     const score=st.examScores[id]
-    return '<label class="paper-choice"><input type="radio" name="paper" value="'+id+'" '+(st.paper===id?'checked':'')+'><span><b>'+paper.name+'</b><small>'+paper.focus+'</small></span>'+(score===undefined?'':'<span class="paper-score">上次 '+score+' 分</span>')+'</label>'
+    return '<label class="paper-choice '+(id===-1?'random-paper':'')+'"><input type="radio" name="paper" value="'+id+'" '+(st.paper===id?'checked':'')+'>'
+      +'<span class="paper-icon">'+ic(id===-1?'swap':'file',20)+'</span><span class="paper-text"><b>'+paper.name+'</b><small>'+paper.focus+'</small></span>'
+      +(score===undefined?'':'<span class="paper-score">上次 '+score+' 分</span>')+'<span class="paper-check">'+ic('tick',15)+'</span></label>'
   }).join('')
   const minutes=[[30,'30 分钟'],[60,'60 分钟'],[90,'90 分钟'],[0,'不限时']].map(([value,label])=>
-    '<option value="'+value+'" '+(value===st.minutes?'selected':'')+'>'+label+'</option>'
+    '<label class="duration"><input type="radio" name="minutes" value="'+value+'" '+(value===st.minutes?'checked':'')+'><span>'+label+'</span></label>'
   ).join('')
   const sections=[['读程序写输出','3 题 × 10 分'],['程序填空','2 题 × 10 分'],['程序改错','1 题 × 10 分'],['小型编程','2 题 × 10 分'],['综合编程','1 题 × 20 分']]
-  return '<section class="card question"><h2>Python 期末模拟卷</h2><p class="note">参照系列模拟卷的题型和考点改编。每卷 9 题、满分 100 分，交卷后查看解析。</p><fieldset class="paper-picker"><legend>选择试卷</legend>'+choices+'</fieldset></section>'
-    +'<aside><div class="card side"><h3>'+ic('clock')+'测验时长</h3><div class="filters"><div class="select">'+ic('clock',17)+'<select aria-label="测验时长" id="minutes">'+minutes+'</select>'+ic('down',17)+'</div></div>'+btn('begin','开始测验','primary wide')+'</div>'
-    +'<div class="card side"><h3>'+ic('list')+'题型与分值</h3>'+sections.map(([title,points])=>'<div class="examrow"><b>'+title+'</b><span class="muted">'+points+'</span></div>').join('')+'<p class="note">改错和编程采用分步补全。每题按答对的空数比例计分。</p></div></aside>'
+  return '<section class="card question exam-picker"><h2 tabindex="-1">Python 期末模拟卷</h2><p class="note">每卷 9 题，满分 100 分。交卷后查看分数和解析。</p>'
+    +'<fieldset class="paper-picker"><legend>选择试卷</legend>'+choices+'</fieldset></section>'
+    +'<aside class="exam-settings"><section class="card side"><h3>'+ic('clock',19)+'测验设置</h3><fieldset class="duration-picker"><legend>测验时长</legend>'+minutes+'</fieldset>'+btn('begin','开始测验','primary wide')+'</section>'
+    +'<section class="card side"><h3>'+ic('list',19)+'题型与分值</h3>'+sections.map(([title,points])=>'<div class="examrow"><b>'+title+'</b><span class="muted">'+points+'</span></div>').join('')
+    +'<p class="note">改错和编程采用分步补全，每题按答对的空数比例计分。</p></section></aside>'
 }
+
 function clock(){
 let e=st.exam
 if(!e?.end)return '不限时'
 let t=Math.max(0,Math.ceil((e.end-Date.now())/1000))
 return [Math.floor(t/60),t%60].map(v=>String(v).padStart(2,'0')).join(':')
 }
+function renderHeader(){
+  const key=st.tab+'-'+st.dark
+  if(headerKey===key)return
+  headerKey=key
+  document.documentElement.classList.toggle('dark',st.dark)
+  $('meta[name="theme-color"]').content=st.dark?'#131224':'#f6f5fc'
+  const nav=names.map((name,i)=>{
+    const selected=i===st.tab
+    return btn('tab',ic(['edit','file','error','star'][i],18)+'<span>'+name+'</span>',selected?'active':'',i,'',selected?'aria-current="page"':'')
+  }).join('')
+  $('#header').innerHTML='<div class="brand"><span class="logo">'+ic('terminal',23)+'</span>PyPractice</div><nav aria-label="练习室导航">'+nav+'</nav><div class="tools">'
+    +btn('keys',ic('keyboard',21),'icon-button','','键盘快捷键')
+    +btn('dark',ic(st.dark?'sun':'moon',21),'icon-button','',st.dark?'浅色模式':'深色模式')+'</div>'
+}
+
 function render(scroll=false){
-save()
-document.documentElement.classList.toggle('dark',st.dark)
-$('#header').innerHTML='<div class="brand"><span class="logo">'+ic('terminal',25)+'</span>PyPractice</div><nav>'+names.map((n,i)=>btn('tab',ic(['edit','file','error','star'][i],18)+n,i===st.tab?'active':'',i)).join('')+'</nav><div class="tools">'+btn('keys',ic('keyboard',21),'','','键盘快捷键')+btn('dark',ic(st.dark?'sun':'moon',21),'','',st.dark?'浅色模式':'深色模式')+'</div>'
-$('#hero').innerHTML='<h1>Python 期末复习</h1><div class="facts"><span>'+ic('stack',17)+topics.length+' 个专题</span><i></i><span>'+ic('book',17)+bank.length+' 道题目</span><i></i><span>'+ic('check',17)+'已练 '+Object.keys(st.history).length+' 题</span></div>'
-const s=current()
-$('#screen').innerHTML=s?layout(s):st.tab===1?examHome():shelf()
-if(scroll)window.scrollTo(0,window.innerWidth<840?Math.max(0,$('#screen').offsetTop-12):0)
+  save()
+  renderHeader()
+  $('#facts').innerHTML='<span>'+ic('stack',17)+topics.length+' 个专题</span><span>'+ic('book',17)+bank.length+' 道题目</span><span>'+ic('check',17)+'已练 '+Object.keys(st.history).length+' 题</span>'
+  const s=current()
+  const screen=$('#screen')
+  const view=[st.tab,s?.summary?'summary':s?.ids[s.i]??'list'].join('/')
+  const moved=view!==previousView||s!==previousSession
+  screen.innerHTML=s?layout(s):st.tab===1?examHome():shelf()
+  if(moved&&screen.firstElementChild)screen.firstElementChild.classList.add('enter')
+  previousView=view
+  previousSession=s
+  if(scroll){
+    const heading=screen.querySelector('h2')
+    heading?.focus({preventScroll:true})
+    screen.scrollIntoView({block:'start',behavior:reducedMotion.matches?'instant':'smooth'})
+  }
 }
 
 function matchingQuestions(top,type,source){
@@ -182,25 +336,43 @@ st.examScores[st.exam.paper??-1]=earnedPoints(st.exam)
 render(st.tab===1)
 }
 function checkTime(){
-if(!live(st.exam)||!st.exam.end)return
-if(st.exam.end<=Date.now()){
-$('dialog').close();finish();toast('测验时间到，已自动交卷')
-}else if($('.timer'))$('.timer').textContent=clock()
+  if(!live(st.exam)||!st.exam.end)return
+  const remaining=st.exam.end-Date.now()
+  if(remaining<=0){
+    $('dialog').close()
+    finish()
+    toast('测验时间到，已自动交卷')
+    return
+  }
+  const time=clock()
+  document.querySelectorAll('.timer').forEach(timer=>{
+    timer.textContent=time
+    timer.classList.toggle('urgent',remaining<=60000)
+  })
 }
 function changeStar(id){let i=st.stars.indexOf(id);if(i<0)st.stars.push(id);else st.stars.splice(i,1);save()}
 function act(a,v){
 const s=current(),id=s?.ids[s.i],q=bank[id]
 switch(a){
 case 'keys':dialog('键盘快捷键',[['选择选项','A–D 或 1–4'],['提交或继续','Enter'],['多行输出提交','⌘ / Ctrl + Enter'],['查看提示','H'],['收藏题目','S'],['关闭弹窗','Esc']].map(([n,k])=>'<div class="row">'+n+'<kbd>'+k+'</kbd></div>').join(''));return
-case 'dark':st.dark=!st.dark;render();return
+case 'dark':st.dark=!st.dark;save();renderHeader();$('[data-go="dark"]').focus();return
 case 'close':$('dialog').close();return
 case 'confirm':$('dialog').close();callback?.();return
 case 'practice':v=0
-case 'tab':st.tab=v;st.review=null;render();window.scrollTo(0,0);return
+case 'tab':
+if(st.tab===v&&v!==2&&v!==3)return
+st.tab=v;st.review=null;render()
+$('nav [aria-current="page"]').focus({preventScroll:true})
+window.scrollTo({top:0,behavior:reducedMotion.matches?'instant':'smooth'})
+return
 case 'shuffle':replaceRound(make(st.topic,st.kind,st.source),st.topic,st.kind,st.source);return
 case 'test':replaceRound(session(all.filter(i=>bank[i].test),'笔记自测'));return
 case 'reset':replaceRound(make());return
 case 'begin':begin();return
+case 'map':
+dialog('答题卡',progressMarkup(s)+(live(s)?examTimer():''))
+$('dialog .tile.current')?.focus({preventScroll:true})
+return
 case 'finish':{
 let n=s.ids.filter(i=>!ready(bank[i],s.draft[i])).length
 dialog('确认交卷？','<p>'+(n?'还有 '+n+' 题未完成，已填的部分可按比例得分。':'本卷已全部作答。')+'交卷后可以查看分数和逐题解析，无法再修改答案。</p>','确认交卷',finish);return}
@@ -214,16 +386,38 @@ case 'again':if(st.tab===1)st.exam=null;else if(st.tab===0){if(s.mode==='笔记�
 case 'unstar':changeStar(v);render();return
 case 'train':st.review=session(st.tab===2?mistakes():[...st.stars],st.tab===2?'错题重练':'收藏练习');st.review.i=v;break
 case 'back':st.review=null;break
-case 'jump':s.i=v;s.summary=false;break
-case 'star':changeStar(id);render();return
-case 'hint':s.hints[id]=!s.hints[id];render();if(s.hints[id])$('.hint').scrollIntoView({block:'nearest'});return
+case 'jump':
+if($('dialog').open)$('dialog').close()
+s.i=v;s.summary=false;break
+case 'star':{
+changeStar(id)
+const star=st.stars.includes(id),button=$('[data-go="star"]')
+const label=star?'取消收藏':'收藏题目'
+button.classList.toggle('saved',star)
+button.setAttribute('aria-pressed',star)
+button.setAttribute('aria-label',label)
+button.title=label
+button.querySelector('span').textContent=star?'已收藏':'收藏'
+return}
+case 'hint':{
+const shown=s.hints[id]=!s.hints[id]
+const button=$('[data-go="hint"]'),panel=$('#question-hint')
+button.setAttribute('aria-expanded',shown)
+button.querySelector('span').textContent=shown?'收起提示':'查看提示'
+panel.hidden=!shown
+if(shown)panel.scrollIntoView({block:'nearest',behavior:reducedMotion.matches?'instant':'smooth'})
+save()
+return}
 case 'copy':navigator.clipboard.writeText(v==='solved'?solved(q):q.code).then(()=>toast('代码已复制')).catch(()=>toast('请选中代码手动复制'));return
 case 'opt':if(id in s.done||!q.opts||Array.isArray(q.a))return;s.draft[id]=q.opts[v];save()
-document.querySelectorAll('.opt').forEach((el,i)=>{el.classList.toggle('sel',i===v);el.setAttribute('aria-pressed',String(i===v))});if(live(s))$('#side').innerHTML=sidebar(s);return
+document.querySelectorAll('.opt').forEach((el,i)=>{el.classList.toggle('sel',i===v);el.setAttribute('aria-pressed',String(i===v))});if(live(s))updateExamProgress(s,s.i);return
 case 'submit':
 if(live(s)||id in s.done)return
 if(!ready(q,s.draft[id])){toast(q.opts&&!Array.isArray(q.a)?'请先选择一个答案':'请先填写完整答案');return}
-grade(s,id);render();$('.actions').scrollIntoView({block:'nearest'});return
+grade(s,id);render()
+$('.report').focus({preventScroll:true})
+$('.report').scrollIntoView({block:'nearest',behavior:reducedMotion.matches?'instant':'smooth'})
+return
 case 'prev':
 if(!s.i){toast('已经是第一题');return}s.i--;break
 case 'next':
@@ -245,7 +439,7 @@ if(id in s.done)return
 if(el.id==='entry')s.draft[id]=el.value
 else{if(!s.draft[id])s.draft[id]=[];s.draft[id][Number(el.dataset.part)]=el.value}
 save()
-if(live(s))$('#side').innerHTML=sidebar(s)
+if(live(s))updateExamProgress(s,s.i)
 })
 document.addEventListener('change',e=>{
   const field=e.target
@@ -254,7 +448,7 @@ document.addEventListener('change',e=>{
     save()
     return
   }
-  if(field.id==='minutes'){
+  if(field.name==='minutes'){
     st.minutes=Number(field.value)
     save()
     return
