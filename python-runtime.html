@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; worker-src blob:; base-uri 'none'">
+  <title>Python 运行环境</title>
+</head>
+<body>
+<script id="worker-source" type="text/plain">
+  const indexURL = 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/'
+  let engine
+
+  const harness = String.raw`
+import ast
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import traceback
+
+class _PracticeOutput(io.StringIO):
+    limit = 6000
+
+    def write(self, text):
+        room = max(0, self.limit - self.tell())
+        if len(text) > room:
+            super().write(text[:room])
+            raise RuntimeError("输出过长，已停止本次运行")
+        return super().write(text)
+
+def _practice_compare(stdout, expected):
+    def lines(text):
+        return [line.rstrip() for line in text.rstrip("\n").splitlines()]
+    return lines(stdout) == lines(expected)
+
+def _practice_run(payload):
+    args = json.loads(payload)
+    example = args["example"]
+    out, err = _PracticeOutput(), _PracticeOutput()
+    result = {"passed": None, "actual": None, "error": ""}
+    scope = {"__name__": "__main__"}
+    previous_input, previous_dir = sys.stdin, os.getcwd()
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    sys.stdin = io.StringIO(example.get("stdin", ""))
+                    if example.get("setup"):
+                        exec(compile(example["setup"], "<用例准备>", "exec"), scope)
+                    exec(compile(args["code"], "<编辑器>", "exec"), scope)
+                    mode = example.get("mode")
+                    if mode == "stdout":
+                        exec(compile(example["call"], "<测试用例>", "exec"), scope)
+                        result["actual"] = out.getvalue()
+                        result["passed"] = _practice_compare(result["actual"], example["expected"])
+                    elif mode == "return":
+                        value = eval(compile(example["expression"], "<测试用例>", "eval"), scope)
+                        expected = ast.literal_eval(example["expected"])
+                        result["actual"] = repr(value)[:out.limit]
+                        result["passed"] = bool(value == expected)
+            finally:
+                sys.stdin = previous_input
+                os.chdir(previous_dir)
+    except BaseException:
+        result["error"] = traceback.format_exc(limit=5)[-1800:]
+        if example.get("mode") != "run":
+            result["passed"] = False
+    result["stdout"] = out.getvalue()
+    result["stderr"] = err.getvalue()
+    return json.dumps(result, ensure_ascii=False)
+`
+
+  async function initialize() {
+    importScripts(indexURL + 'pyodide.js')
+    const py = await loadPyodide({ indexURL, stdout: () => {}, stderr: () => {} })
+    py.runPython(harness)
+    return py
+  }
+
+  async function execute(request, reply) {
+    const { id, code, examples, packages } = request
+    try {
+      reply({ id, phase: 'loading' })
+      const py = await (engine ??= initialize())
+      if (packages.length) {
+        reply({ id, phase: 'packages' })
+        await py.loadPackage(packages, { messageCallback: () => {}, errorCallback: () => {} })
+      }
+      for (const [index, example] of examples.entries()) {
+        reply({ id, phase: 'executing', index })
+        py.globals.set('_practice_payload', JSON.stringify({ code, example }))
+        try {
+          const result = JSON.parse(py.runPython('_practice_run(_practice_payload)'))
+          reply({ id, phase: 'case', index, result })
+        } finally {
+          py.globals.delete('_practice_payload')
+        }
+      }
+      reply({ id, phase: 'done' })
+    } catch (error) {
+      reply({ id, phase: 'fatal', message: String(error?.message || error).slice(-400) })
+    }
+  }
+
+  self.addEventListener('message', event => {
+    const port = event.ports[0]
+    if (!port) return
+    port.onmessage = event => execute(event.data, packet => port.postMessage(packet))
+  }, { once: true })
+</script>
+<script>
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.data !== 'python-connect' || !event.ports[0]) return
+
+    const parentPort = event.ports[0]
+    let worker
+    let workerPort
+    parentPort.onmessage = event => {
+      const request = event.data
+      if (!worker) {
+        const source = document.getElementById('worker-source').textContent
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+        try {
+          worker = new Worker(url)
+          const channel = new MessageChannel()
+          workerPort = channel.port1
+          workerPort.onmessage = event => parentPort.postMessage(event.data)
+          worker.postMessage('connect', [channel.port2])
+          worker.onerror = () => parentPort.postMessage({ phase: 'disconnected' })
+        } catch {
+          parentPort.postMessage({ phase: 'disconnected' })
+          return
+        } finally {
+          URL.revokeObjectURL(url)
+        }
+      }
+      workerPort.postMessage(request)
+    }
+    window.addEventListener('pagehide', () => worker?.terminate(), { once: true })
+  })
+</script>
+</body>
+</html>

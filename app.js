@@ -90,15 +90,19 @@ if(q.opts)return +(q.a===d)
 return +q.a.split('；').some(a=>norm(a)===norm(d))
 }
 function ready(q,d){return Array.isArray(q.a)?q.a.every((_,i)=>d?.[i]):!!d?.trim()}
+function responseReady(s,id){
+  return pythonMode(s,id)?pythonTested(s,id):ready(bank[id],s.draft[id])
+}
+
 function grade(s,id){
-let fraction=evaluateQ(bank[id],s.draft[id])
+let fraction=pythonMode(s,id)?pythonFraction(s,id):evaluateQ(bank[id],s.draft[id])
 s.done[id]=fraction
 let old=st.history[id]||{tries:0,errors:0}
 st.history[id]={tries:old.tries+1,errors:old.errors+(fraction<1?1:0),wrong:fraction<1}
 }
-function report(q,f,d){
+function report(q,f,attempted){
   const correct=f===1
-  const feedback=correct?'回答正确':f>0?'部分正确':ready(q,d)?'回答错误':'未完成作答'
+  const feedback=correct?'回答正确':f>0?'部分正确':attempted?'回答错误':'未完成作答'
   const tone=correct?'right':f>0?'partial':'wrong'
   const answerText=Array.isArray(q.a)?q.a.map((value,i)=>'【'+(i+1)+'】'+esc(value)).join('\n'):esc(q.a.split('；').join(' 或 '))
   return '<section class="report '+tone+'" role="status" tabindex="-1"><div class="resulthead"><b>'+ic(correct?'check':'info',20)+feedback+'</b></div>'
@@ -127,14 +131,17 @@ function question(s){
     actions=btn('hint',ic('bulb',18)+'<span>'+(showHint?'收起提示':'查看提示')+'</span>','hintbtn','','','aria-expanded="'+showHint+'" aria-controls="question-hint"')
       +btn('submit','提交答案','primary')
   }
+  const programmable=q.kind==='编程题'&&Boolean(pythonExercises[q.tag])
+  const online=programmable&&pythonMode(s,id)
+  const work=online?pythonWorkspace(s,id,q,done):codeblock(q.code)+answer(q,d,done)
   const position='第 '+(s.i+1)+' / '+s.ids.length+' 题'
   const meta='<span>'+position+'</span>'+(isExam||s.ended?'<span>'+s.points[s.i]+' 分</span>':'<span>'+esc(topics[q.t])+'</span>')
     +(isExam&&s.end?'<span class="timer mobile-timer">'+clock()+'</span>':'')
   return '<article class="card question question-card"><div class="heading"><div class="labels"><span class="chip">'+q.kind+'</span><span class="position">'+meta+'</span></div><div class="question-tools">'
     +btn('map',ic('grid',18),'mobile-map icon-button','','打开答题卡','aria-haspopup="dialog"')+starButton(star)+'</div></div>'
     +'<div class="question-source">'+esc(questionSource(q))+' <span aria-hidden="true">/</span> '+esc(q.tag)+'</div>'
-    +'<h2 tabindex="-1">'+esc(q.ask)+'</h2>'+codeblock(q.code)+answer(q,d,done)
-    +(!done&&!isExam&&!s.ended?hintContent(q,showHint):'')+(done?report(q,s.done[id],d):'')
+    +'<h2 tabindex="-1">'+esc(q.ask)+'</h2>'+(programmable?pythonModePicker(s,id,done):'')+work
+    +(!done&&!isExam&&!s.ended?hintContent(q,showHint):'')+(done?report(q,s.done[id],responseReady(s,id)):'')
     +'<div class="actions">'+actions+'</div></article>'
 }
 
@@ -147,13 +154,13 @@ function settings(){
 function answerProgress(s){
   const total=s.ids.length
   const correct=Object.values(s.done).filter(score=>score===1).length
-  const answered=live(s)?s.ids.filter(id=>ready(bank[id],s.draft[id])).length:count(s)
+  const answered=live(s)?s.ids.filter(id=>responseReady(s,id)).length:count(s)
   return {total,correct,answered}
 }
 
 function tileState(s,id){
   if(id in s.done)return s.done[id]===1?'right':'wrong'
-  return live(s)&&ready(bank[id],s.draft[id])?'chosen':''
+  return live(s)&&responseReady(s,id)?'chosen':''
 }
 
 function tileLabel(index,state){
@@ -211,7 +218,7 @@ function updateExamProgress(s,index){
 
 function layout(s){
   if(!s.ids.length)return empty('当前组合暂无题目','调整练习设置，或者选回全部题目。','reset','练习全部题目',false)+'<aside>'+settings()+'</aside>'
-  const extra=st.tab===0?settings():st.tab===1?(s.ended?'':'<section class="card side exam-note"><h3>'+ic('info',19)+'测验说明</h3><p class="note">答案会自动保存。可通过答题卡返回修改，计时结束自动交卷。</p></section>'):btn('back','返回'+names[st.tab],'outline')
+  const extra=st.tab===0?settings():st.tab===1?(s.ended?'':'<section class="card side exam-note"><h3>'+ic('info',19)+'测验说明</h3><p class="note">答案会自动保存。编辑器作答按提交时该代码的用例通过比例计分。</p></section>'):btn('back','返回'+names[st.tab],'outline')
   return (s.summary?results(s):question(s))+'<aside id="side" aria-label="答题与练习设置">'+sidebar(s)+extra+'</aside>'
 }
 
@@ -259,7 +266,7 @@ function examHome(){
     +'<fieldset class="paper-picker"><legend>选择试卷</legend>'+choices+'</fieldset></section>'
     +'<aside class="exam-settings"><section class="card side"><h3>'+ic('clock',19)+'测验设置</h3><fieldset class="duration-picker"><legend>测验时长</legend>'+minutes+'</fieldset>'+btn('begin','开始测验','primary wide')+'</section>'
     +'<section class="card side"><h3>'+ic('list',19)+'题型与分值</h3>'+sections.map(([title,points])=>'<div class="examrow"><b>'+title+'</b><span class="muted">'+points+'</span></div>').join('')
-    +'<p class="note">改错和编程采用分步补全，每题按答对的空数比例计分。</p></section></aside>'
+    +'<p class="note">改错按空的正确率计分。编程可用代码补全，也可在编辑器中运行测试。</p></section></aside>'
 }
 
 function clock(){
@@ -288,6 +295,7 @@ function render(scroll=false){
   renderHeader()
   $('#facts').innerHTML='<span>'+ic('stack',17)+topics.length+' 个专题</span><span>'+ic('book',17)+bank.length+' 道题目</span><span>'+ic('check',17)+'已练 '+Object.keys(st.history).length+' 题</span>'
   const s=current()
+  stopPythonAway(s)
   const screen=$('#screen')
   const view=[st.tab,s?.summary?'summary':s?.ids[s.i]??'list'].join('/')
   const moved=view!==previousView||s!==previousSession
@@ -374,8 +382,8 @@ dialog('答题卡',progressMarkup(s)+(live(s)?examTimer():''))
 $('dialog .tile.current')?.focus({preventScroll:true})
 return
 case 'finish':{
-let n=s.ids.filter(i=>!ready(bank[i],s.draft[i])).length
-dialog('确认交卷？','<p>'+(n?'还有 '+n+' 题未完成，已填的部分可按比例得分。':'本卷已全部作答。')+'交卷后可以查看分数和逐题解析，无法再修改答案。</p>','确认交卷',finish);return}
+let n=s.ids.filter(i=>!responseReady(s,i)).length
+dialog('确认交卷？','<p>'+(n?'还有 '+n+' 题未完成。编辑器作答需要运行测试，才能获得用例分数。':'本卷已全部作答。')+'交卷后可以查看分数和逐题解析，无法再修改答案。</p>','确认交卷',finish);return}
 case 'summary':s.summary=true;break
 case 'retry':{
 let ids=s.ids.filter(i=>s.done[i]<1)
@@ -411,9 +419,21 @@ return}
 case 'copy':navigator.clipboard.writeText(v==='solved'?solved(q):q.code).then(()=>toast('代码已复制')).catch(()=>toast('请选中代码手动复制'));return
 case 'opt':if(id in s.done||!q.opts||Array.isArray(q.a))return;s.draft[id]=q.opts[v];save()
 document.querySelectorAll('.opt').forEach((el,i)=>{el.classList.toggle('sel',i===v);el.setAttribute('aria-pressed',String(i===v))});if(live(s))updateExamProgress(s,s.i);return
+case 'python-mode':
+if(id in s.done||pythonMode(s,id)===(v==='python'))return
+getPythonDraft(s,id).mode=v
+render()
+if(v==='python')$('#python-code').focus({preventScroll:true})
+else $('[data-go="python-mode"][aria-pressed="true"]').focus({preventScroll:true})
+return
+case 'python-run':runPythonEditor(s,id,'run');return
+case 'python-test':runPythonEditor(s,id,'test');return
+case 'python-stop':pythonEngine.stop();return
 case 'submit':
 if(live(s)||id in s.done)return
-if(!ready(q,s.draft[id])){toast(q.opts&&!Array.isArray(q.a)?'请先选择一个答案':'请先填写完整答案');return}
+if(!responseReady(s,id)){
+toast(pythonMode(s,id)?'请先运行当前代码的测试':q.opts&&!Array.isArray(q.a)?'请先选择一个答案':'请先填写完整答案')
+return}
 grade(s,id);render()
 $('.report').focus({preventScroll:true})
 $('.report').scrollIntoView({block:'nearest',behavior:reducedMotion.matches?'instant':'smooth'})
@@ -433,6 +453,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!
 const v=b.dataset.val;act(b.dataset.go,/^\d+$/.test(v)?Number(v):v)})
 document.addEventListener('input',e=>{
 let el=e.target
+if(updatePythonDraft(el))return
 if(el.id!=='entry'&&el.dataset.part===undefined)return
 const s=current(),id=s.ids[s.i]
 if(id in s.done)return
@@ -466,7 +487,11 @@ document.addEventListener('change',e=>{
     replaceRound(make(top,type,source),top,type,source)
   }
 })
+document.addEventListener('scroll',e=>{
+  if(e.target.id==='python-code')syncPythonLines(e.target)
+},true)
 document.addEventListener('keydown',e=>{
+if(handlePythonKeys(e))return
 if($('dialog').open||e.repeat||e.isComposing||e.altKey||!$('.question .heading'))return
 if(e.target.matches('select,summary')||(e.target.matches('button:not(.opt)')&&e.key==='Enter'))return
 const s=current(),id=s.ids[s.i],k=e.key.toLowerCase()
